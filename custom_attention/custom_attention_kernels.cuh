@@ -287,7 +287,7 @@ __global__ void attention_backward_softmax(
 
 
 template <typename T, int head_dim>
-__global__ void attention_backward_dq(
+__global__ void attention_backward_dq_badmem(
     const T* q,
     const T* k,
     const T* v,
@@ -428,6 +428,156 @@ __global__ void attention_backward_dq(
         for (int i=0; i<head_dim; i++){
             out[row * head_dim + i] = static_cast<T>(acc[i]);
         }
+    }
+}
+
+template <typename T, int head_dim>
+__global__ void attention_backward_dq(
+    const T* q,
+    const T* k,
+    const T* v,
+    const T* dA,
+    float* D, // D: (B, H, num_queries)
+    const float* lse, // lse: (B, H, num_queries)
+    const bool* mask,
+    const bool* q_valid,
+    const bool* kv_valid,
+    Strides q_stride,
+    Strides k_stride,
+    Strides v_stride,
+    Strides dA_stride,
+    MaskStrides m_stride,
+    int num_queries,
+    int num_keys,
+    int num_heads,
+    float scale,
+    T* out
+){
+    int row = blockDim.x * blockIdx.x + threadIdx.x;
+    int h = blockIdx.y;
+    int b = blockIdx.z;
+
+    // calculate right memory accounting for batch and head
+    long long offset = b * num_heads + h;
+
+    // non contiguous mem
+    q+= b * q_stride.b + h * q_stride.h;
+    k+= b * k_stride.b + h * k_stride.h;
+    v+= b * v_stride.b + h * v_stride.h;
+    dA += b * dA_stride.b + h * dA_stride.h;
+
+    lse+= offset * num_queries;
+    D += offset * num_queries;
+    out += offset * num_queries * head_dim;
+
+    // same as forward
+    if(mask) {
+        mask += (long long)b * m_stride.b;
+    }
+    //gauranteed contiguous
+    if(q_valid) {
+        q_valid += (long long)b * num_queries;
+    }
+    if(kv_valid) {
+        kv_valid += (long long)b * num_keys;
+    }
+
+    // query mask calc
+    bool valid = row < num_queries;
+    if (valid && q_valid) {
+        valid = q_valid[row];
+    }
+
+    // skip fully masked queries 
+    if (valid) {
+        valid = lse[row] != -INFINITY;
+    }
+
+    // put into local mem
+    float local_q[head_dim];
+    float local_dA[head_dim];
+    float local_lse;
+
+    if (valid) {
+        // cache locally
+        local_lse = lse[row];
+
+        // scale calculated for us
+        for (int i = 0; i < head_dim; i++) {
+            // strided 
+            local_q[i] = static_cast<float>(q[row * q_stride.qkv + i * q_stride.hd]) * scale;
+            local_dA[i] = static_cast<float>(dA[row * dA_stride.qkv + i * dA_stride.hd]);
+        }
+    }
+
+    __shared__ float shared_keys[TILE * head_dim];
+    __shared__ float shared_values[TILE * head_dim];
+
+    // old was acc += P * (dP - D) * k;
+    float accPdP[head_dim]= {0.f};
+    float accP[head_dim]= {0.f};
+    //multiply accD to accP after loop
+    float accD = 0.f;
+
+    for (int i = 0; i < num_keys; i+=TILE) {
+        // cooperatively load 
+        int size = min(TILE, num_keys - i) * head_dim;
+        
+        // loading
+        for (int j = threadIdx.x; j< size; j+= blockDim.x){
+            int key_ind = j / head_dim;
+            int head_dim_ind = j % head_dim;
+
+            shared_keys[j] = static_cast<float>(k[i * k_stride.qkv + key_ind * k_stride.qkv + head_dim_ind * k_stride.hd]);
+            shared_values[j] = static_cast<float>(v[i* v_stride.qkv + key_ind * v_stride.qkv + head_dim_ind * v_stride.hd]);
+        }
+        __syncthreads();
+
+
+        // similar to forward 
+        if (valid) {
+            int keys = size / head_dim;
+            for(int j = 0; j< keys; j++){
+
+                // skip masked keys
+                if(kv_valid && !kv_valid[i+j]) {
+                    continue;
+                }
+
+                // skip masked query key pairs
+                if(mask && !mask[(long long)row * m_stride.q + (i + j) * m_stride.k]){
+                    continue;
+                }
+                
+                // standard backward prop of softmax (mostly ML stuff): goal is get dS short for dLdS
+                float S = 0.f;
+                float dP = 0.f;
+
+                for(int k = 0; k<head_dim; k++){
+                    S += local_q[k] * shared_keys[j * head_dim + k];
+                    dP += local_dA[k] * shared_values[j * head_dim + k];
+                }
+
+                float P = exp2f(S * 1.4426950408889634f - local_lse);
+
+                accD += P * dP;
+                for(int k = 0; k<head_dim; k++){
+                    accPdP[k] += P * dP * shared_keys[j * head_dim + k];
+                    accP[k] += P * shared_keys[j * head_dim + k];
+                }
+            }
+        }
+        __syncthreads();
+    }
+
+    // add gradients
+    if (row < num_queries) {
+        for (int i=0; i<head_dim; i++){
+            out[row * head_dim + i] = static_cast<T>((accPdP[i] - accP[i] * accD) * scale);
+        }
+
+        // write result to global mem
+        D[row] = accD;
     }
 }
 

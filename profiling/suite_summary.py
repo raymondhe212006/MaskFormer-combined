@@ -85,7 +85,9 @@ def step_report(variant, d):
     for mode in modes:
         for backend in BACKENDS:
             ok, n, total, worst, moved, note = step_correct(batches, mode, backend)
-            if worst is None:
+            if worst is None and note == "not run" and backend != "custom":
+                print(f"    {mode + ' ' + backend:<20}  skipped")
+            elif worst is None:
                 print(f"    {mode + ' ' + backend:<20}  ERROR {note}")
             else:
                 print(f"    {mode + ' ' + backend:<20}{f'{n}/{total}':>9}" + "".join(f"{worst[k]:>10.1e}" for k in KINDS)
@@ -151,7 +153,7 @@ def kernel_report(variant, d):
             for b in BACKENDS:
                 r = m.get(b, {})
                 if "errs" not in r:
-                    text += f"{'ERR':>12}"
+                    text += f"{'-' if not r and b != 'custom' else 'ERR':>12}"
                     continue
                 worst = float("nan") if any(math.isnan(e) for e in r["errs"]) else max(r["errs"])
                 good = r["nonfinite"] == 0 and worst <= KERNEL_TOL[mode]
@@ -160,7 +162,9 @@ def kernel_report(variant, d):
                 for name, e in zip(("out", "dq", "dk", "dv"), r["errs"]):
                     CSV.append([variant, "kernel", mode, key, b, f"err_{name}", e])
             print(text)
-        print(f"    {mode + f' passed (<= {KERNEL_TOL[mode]:g})':<24}" + "".join(f"{f'{passed[b]}/{len(calls)}':>12}" for b in BACKENDS))
+        ran = {b for b in BACKENDS if b == "custom" or any(b in c["modes"].get(mode, {}) for c in calls.values())}
+        print(f"    {mode + f' passed (<= {KERNEL_TOL[mode]:g})':<24}"
+              + "".join(f"{f'{passed[b]}/{len(calls)}' if b in ran else '-':>12}" for b in BACKENDS))
         ok = passed["custom"] == len(calls)
         numbers.setdefault(mode, {})["ok_custom"] = ok
         all_ok &= ok

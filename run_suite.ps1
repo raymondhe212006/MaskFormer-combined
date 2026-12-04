@@ -18,13 +18,19 @@ param(
   [ValidateSet("fp32", "fp16", "bf16", "mixed")][string[]]$Modes = @("fp32", "fp16", "bf16", "mixed"),
   [int]$Batches = 1,          # full step: training batches compared
   [int]$Iters = 5,            # timed iterations (both passes)
+  [ValidateSet("efficient", "custom", "flex")][string[]]$Backends = @("efficient", "custom", "flex"),  # the step pass always adds efficient (reference and limits)
   [string]$Ckpt = "",         # checkpoint in profiling\out\ckpt
   [string]$Kernel = "custom_attention_host.cu",
+  [string]$Tag = "",           # output subfolder of profiling\out
   [string]$DevelImage = "pytorch/pytorch:2.10.0-cuda13.0-cudnn9-devel"
 )
 
 $root = $PSScriptRoot
-$out = "$root\profiling\out"
+$prof = "$root\profiling\out"
+$builder = "build_custom_attn.py"
+$stepCb = "suite_cb.SuiteStep"
+$kernelCb = "suite_cb.SuiteKernel"
+$out = if ($Tag) { "$prof\$Tag" } else { $prof }
 if (-not $DataDir) { $DataDir = "$root\data" }
 if (-not (Test-Path $DataDir)) { throw "data folder not found: $DataDir" }
 $DataDir = (Resolve-Path $DataDir).Path
@@ -35,12 +41,12 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # custom kernel build (the project image has no nvcc; cached, rebuilt only when the sources change)
 $stem = [IO.Path]::GetFileNameWithoutExtension($Kernel)
 $extName = "hca_$stem"
-$build = "$out\custom_attn_build_$stem"
+$build = "$prof\custom_attn_build_$stem"
 New-Item -ItemType Directory -Force $build | Out-Null
 docker run --rm --gpus all -e HOME=/tmp -e PYTHONUNBUFFERED=1 `
   -v "${root}\hepattn:/hepattn" -v "${root}\profiling:/prof_cb" -v "${build}:/build" `
   $DevelImage `
-  bash -c "command -v nvcc >/dev/null || { echo 'nvcc not found - use a -devel image (-DevelImage)'; exit 2; }; python3 -m venv --without-pip --system-site-packages /tmp/venv && . /tmp/venv/bin/activate && python -m pip install -q ninja && python -u /prof_cb/build_custom_attn.py $extName $Kernel /build"
+  bash -c "command -v nvcc >/dev/null || { echo 'nvcc not found - use a -devel image (-DevelImage)'; exit 2; }; python3 -m venv --without-pip --system-site-packages /tmp/venv && . /tmp/venv/bin/activate && python -m pip install -q ninja && python -u /prof_cb/$builder $extName $Kernel /build"
 if ($LASTEXITCODE -ne 0) { throw "kernel build failed" }
 
 function Invoke-Pass($v, $pass, $callback, $envs) {
@@ -58,11 +64,13 @@ function Invoke-Pass($v, $pass, $callback, $envs) {
   }
   $steps = [Math]::Max($Batches, 10)   # OneCycleLR needs pct_start*steps > 1; the callbacks stop the run early
   "== $v : $pass pass (log: $log)"
+  $ckptMount = if ($Ckpt) { @("-v", "${prof}\ckpt:/prof/ckpt") } else { @() }
   docker run --rm --gpus all --ipc=host `
     -e HOME=/tmp -e PYTHONUNBUFFERED=1 -e EARLY_STOP_STRICT=0 `
     -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True `
     -e "SUITE_MODES=$($Modes -join ',')" `
     @envs `
+    @ckptMount `
     -e PYTHONPATH=/hepattn/src:/repo/src:/prof_cb `
     -v "${root}\hepattn:/hepattn" -v "${data}:/toydata" `
     -v "${root}\hgcal-offline-reco-rawhits:/repo" `
@@ -85,14 +93,15 @@ function Invoke-Pass($v, $pass, $callback, $envs) {
 foreach ($v in $Variant) {
   $ck = if ($Ckpt) { "/prof/ckpt/$Ckpt" } else { "" }
   if ($Passes -contains "step") {
-    Invoke-Pass $v "step" "suite_cb.SuiteStep" @(
+    Invoke-Pass $v "step" $stepCb @(
       "-e", "EQUIV_EXT=/build/$extName.so", "-e", "EQUIV_JSON=/prof/suite_${v}_step.json",
-      "-e", "EQUIV_BATCHES=$Batches", "-e", "EQUIV_ITERS=$Iters", "-e", "EQUIV_CKPT=$ck")
+      "-e", "EQUIV_BATCHES=$Batches", "-e", "EQUIV_ITERS=$Iters", "-e", "EQUIV_CKPT=$ck",
+      "-e", "SUITE_BACKENDS=$((@($Backends) + 'efficient' | Select-Object -Unique) -join ',')")
   }
   if ($Passes -contains "kernel") {
-    Invoke-Pass $v "kernel" "suite_cb.SuiteKernel" @(
+    Invoke-Pass $v "kernel" $kernelCb @(
       "-e", "ATTNCMP_EXT=/build/$extName.so", "-e", "SUITE_JSON=/prof/suite_${v}_kernel.json",
-      "-e", "ATTNCMP_BACKENDS=efficient,custom,flex", "-e", "ATTNCMP_CALLS=q_ca,kv_ca,q_sa",
+      "-e", "ATTNCMP_BACKENDS=$($Backends -join ',')", "-e", "SUITE_BACKENDS=$($Backends -join ',')", "-e", "ATTNCMP_CALLS=q_ca,kv_ca,q_sa",
       "-e", "ATTNCMP_ITERS=$Iters", "-e", "ATTNCMP_CKPT=$ck")
   }
 }

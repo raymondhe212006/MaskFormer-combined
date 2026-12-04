@@ -29,7 +29,8 @@ from equiv_cb import Equivalence
 from hepattn.models.attention import Attention
 
 MODES = tuple(m for m in os.environ.get("SUITE_MODES", "fp32,fp16,bf16,mixed").split(",") if m)
-BACKENDS = ("efficient", "custom", "flex")
+_WANTED = os.environ.get("SUITE_BACKENDS", "efficient,custom,flex").split(",")
+BACKENDS = tuple(b for b in ("efficient", "custom", "flex") if b in _WANTED)
 CAST = {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16, "mixed": None}
 FP16_SCALES = (1024.0, 32.0, 1.0)
 
@@ -206,7 +207,7 @@ class SuiteKernel(ac.AttnCompare):
         want = ac.reference(r["q"], r["k"], r["v"], vis, r["g"], r["scale"])
         fns = ac.make_fns(r, self.ca)
         out = {}
-        backends = ["efficient", "custom", "flex"] + (["flex+bm"] if r["raw"] is not None else [])
+        backends = list(BACKENDS) + (["flex+bm"] if "flex" in BACKENDS and r["raw"] is not None else [])
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=mode == "mixed"):
             for b in backends:
                 row = {}
@@ -228,7 +229,7 @@ class SuiteKernel(ac.AttnCompare):
                 if "ms" in row:
                     text += f"  {row['ms']:.2f} ms  {row['mib']:.0f} MiB"
                 print(f"[AttnCompare] {key:<14} {mode:<6} {b:<10} {text}", flush=True)
-            if self.iters and r["raw"] is not None:
+            if self.iters and "flex" in BACKENDS and r["raw"] is not None:
                 try:
                     ms, mib = ac.measure(lambda: ac.build_bm(r), self.iters)
                     out["bm build"] = {"ms": ms, "mib": mib}

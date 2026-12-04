@@ -113,17 +113,16 @@ def reference_attention(
 class _CustomAttention(torch.autograd.Function):
     @staticmethod
     def forward(ctx, q, k, v, mask, q_valid, kv_valid, scale, split):
-        out, lse =  _ext().attn_fwd(q.float(), k.float(), v.float(), mask, q_valid, kv_valid, scale, split)
-        ctx.save_for_backward(q, k, v, out, lse, mask, q_valid, kv_valid)
+        out, lse =  _ext().attn_fwd(q, k, v, mask, q_valid, kv_valid, scale, split)
+        ctx.save_for_backward(q, k, v, lse, mask, q_valid, kv_valid)
         ctx.scale, ctx.split = scale, split
-        return out.to(q.dtype)
+        return out
 
     @staticmethod
     def backward(ctx, dout):
-        q, k, v, out, lse, mask, q_valid, kv_valid = ctx.saved_tensors
+        q, k, v, lse, mask, q_valid, kv_valid = ctx.saved_tensors
         dout = dout.contiguous()
-        delta = (dout.float() * out.float()).sum(-1)  # (B, H, Q)
-        dq, dk, dv = _ext().attn_bwd(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, ctx.scale, ctx.split)
+        dq, dk, dv = _ext().attn_bwd(q, k, v, dout, lse, mask, q_valid, kv_valid, ctx.scale, ctx.split)
         return dq, dk, dv, None, None, None, None, None
 
 

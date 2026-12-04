@@ -9,7 +9,7 @@ std::vector<at::Tensor> attn_fwd(
     double scale, int64_t split);
 
 std::vector<at::Tensor> attn_bwd(
-    at::Tensor q, at::Tensor k, at::Tensor v, at::Tensor dout, at::Tensor lse, at::Tensor delta,
+    at::Tensor q, at::Tensor k, at::Tensor v, at::Tensor dout, at::Tensor lse,
     std::optional<at::Tensor> mask, std::optional<at::Tensor> q_valid, std::optional<at::Tensor> kv_valid,
     double scale, int64_t split);
 

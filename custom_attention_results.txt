@@ -1,12 +1,12 @@
 CUSTOM ATTENTION KERNEL - SPEED AND MEMORY
-RTX 4090 Laptop, 2026-12-03
+RTX 4090 Laptop, 2026-12-04
 Ratios are other / custom: above 1x means custom is faster / uses less memory.
 
 NOTE: fp16 is the fairer speed / memory comparison: all backends get fp16 inputs.
 NOTE: custom keeps fp32 precision: it computes in fp32, and in bf16-mixed training it
       takes fp32 inputs, while SDPA efficient drops them to bf16.
-      Worst error on attention calls:  mixed: custom 8.1e-05, efficient 1.4e-01
-                                       fp16:  custom 4.6e-04, efficient 4.7e-02
+      Worst error on attention calls:  mixed: custom 1.5e-04, efficient 2.1e-01
+                                       fp16:  custom 4.5e-04, efficient 6.9e-02
 
 NOTE: what the two flex columns mean
       flex          = building the BlockMask + running attention (one build per layer)
@@ -17,9 +17,9 @@ NOTE: the variants use different batch sizes, so their memory differs.
 +------------+-------+-----------------+------------+---------------+
 | Variant    | Batch | Hits per sample | Total hits | custom memory |
 +------------+-------+-----------------+------------+---------------+
-| pu         |     1 |          65,536 |     65,536 |            1x |
-| pufree     |     4 |          32,768 |    131,072 |     about  2x |
-| pufree_sec |     6 |          32,768 |    196,608 |     about  3x |
+| pu         | 1     |          65,536 |     65,536 |            1x |
+| pufree     | 4     |          32,768 |    131,072 |     about  2x |
+| pufree_sec | 6     |          32,768 |    196,608 |     about  3x |
 +------------+-------+-----------------+------------+---------------+
 
 
@@ -27,15 +27,15 @@ FP32 - ATTENTION KERNEL ONLY (12 decoder attention calls, forward + backward)
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
 | Variant    | Metric                | efficient |  flex | flex prebuilt | custom | vs efficient | vs flex | vs prebuilt |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
-| pu         | Time, ms              |    1184.2 | 343.2 |         216.5 |  151.1 |        7.84x |   2.27x |       1.43x |
+| pu         | Time, ms              |    1155.6 | 335.5 |         214.9 |  147.8 |        7.82x |   2.27x |       1.45x |
 |            | Mem, largest call MiB |       714 |  2497 |           270 |    106 |        6.77x |  23.66x |       2.56x |
 |            | Mem, average call MiB |       393 |  1668 |           181 |     69 |        5.70x |  24.19x |       2.63x |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
-| pufree_sec | Time, ms              |    1234.0 | 190.2 |         150.1 |  103.1 |       11.97x |   1.84x |       1.46x |
+| pufree_sec | Time, ms              |    1233.4 | 190.0 |         148.9 |  100.2 |       12.31x |   1.90x |       1.49x |
 |            | Mem, largest call MiB |      1082 |   819 |           795 |    313 |        3.46x |   2.62x |       2.54x |
 |            | Mem, average call MiB |       459 |   540 |           524 |    201 |        2.28x |   2.68x |       2.61x |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
-| pufree     | Time, ms              |    1186.5 | 360.1 |         279.9 |  147.5 |        8.05x |   2.44x |       1.90x |
+| pufree     | Time, ms              |    1189.3 | 361.9 |         281.3 |  146.9 |        8.10x |   2.46x |       1.92x |
 |            | Mem, largest call MiB |       914 |  1664 |           536 |    210 |        4.35x |   7.93x |       2.55x |
 |            | Mem, average call MiB |       440 |  1115 |           358 |    136 |        3.23x |   8.17x |       2.62x |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
@@ -44,14 +44,14 @@ FP32 - WHOLE TRAINING STEP (3 batches)
 +------------+------------------+-----------+-------+--------+--------------+---------+
 | Variant    | Metric           | efficient |  flex | custom | vs efficient | vs flex |
 +------------+------------------+-----------+-------+--------+--------------+---------+
-| pu         | Step time, ms    |      2924 |  1989 |   1816 |        1.61x |   1.10x |
-|            | Peak memory, GiB |     12.74 | 10.39 |   9.87 |        1.29x |   1.05x |
+| pu         | Step time, ms    |      2851 |  1993 |   1816 |        1.57x |   1.10x |
+|            | Peak memory, GiB |     12.74 | 10.39 |   9.74 |        1.31x |   1.07x |
 +------------+------------------+-----------+-------+--------+--------------+---------+
-| pufree_sec | Step time, ms    |      3098 |  2044 |   1984 |        1.56x |   1.03x |
-|            | Peak memory, GiB |     12.05 | 13.19 |  11.68 |        1.03x |   1.13x |
+| pufree_sec | Step time, ms    |      3053 |  2044 |   1946 |        1.57x |   1.05x |
+|            | Peak memory, GiB |     12.05 | 13.19 |  11.30 |        1.07x |   1.17x |
 +------------+------------------+-----------+-------+--------+--------------+---------+
-| pufree     | Step time, ms    |      3193 |  1951 |   1680 |        1.90x |   1.16x |
-|            | Peak memory, GiB |     13.13 | 12.42 |  11.39 |        1.15x |   1.09x |
+| pufree     | Step time, ms    |      2687 |  1868 |   1643 |        1.64x |   1.14x |
+|            | Peak memory, GiB |     13.13 | 12.42 |  11.13 |        1.18x |   1.12x |
 +------------+------------------+-----------+-------+--------+--------------+---------+
 
 
@@ -59,34 +59,55 @@ FP16 - ATTENTION KERNEL ONLY (12 decoder attention calls, forward + backward)
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
 | Variant    | Metric                | efficient |  flex | flex prebuilt | custom | vs efficient | vs flex | vs prebuilt |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
-| pu         | Time, ms              |     413.3 | 239.4 |         118.6 |  151.1 |        2.73x |   1.58x |       0.78x |
-|            | Mem, largest call MiB |       489 |  2497 |           139 |    132 |        3.70x |  18.91x |       1.05x |
-|            | Mem, average call MiB |       243 |  1666 |            92 |     67 |        3.63x |  24.91x |       1.38x |
+| pu         | Time, ms              |     401.4 | 233.6 |         114.6 |  145.9 |        2.75x |   1.60x |       0.79x |
+|            | Mem, largest call MiB |       489 |  2497 |           139 |     57 |        8.62x |  43.99x |       2.45x |
+|            | Mem, average call MiB |       243 |  1666 |            92 |     36 |        6.76x |  46.48x |       2.57x |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
-| pufree_sec | Time, ms              |     540.1 | 137.9 |          95.0 |  104.7 |        5.16x |   1.32x |       0.91x |
-|            | Mem, largest call MiB |       937 |   624 |           410 |    396 |        2.37x |   1.58x |       1.03x |
-|            | Mem, average call MiB |       363 |   417 |           266 |    197 |        1.84x |   2.12x |       1.35x |
+| pufree_sec | Time, ms              |     539.6 | 142.9 |         103.1 |   94.8 |        5.69x |   1.51x |       1.09x |
+|            | Mem, largest call MiB |       937 |   624 |           410 |    168 |        5.57x |   3.71x |       2.43x |
+|            | Mem, average call MiB |       363 |   417 |           266 |    105 |        3.47x |   3.99x |       2.54x |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
-| pufree     | Time, ms              |     475.0 | 231.3 |         149.9 |  147.6 |        3.22x |   1.57x |       1.02x |
-|            | Mem, largest call MiB |       722 |  1664 |           276 |    264 |        2.73x |   6.30x |       1.05x |
-|            | Mem, average call MiB |       311 |  1112 |           182 |    133 |        2.34x |   8.38x |       1.37x |
+| pufree     | Time, ms              |     475.9 | 229.5 |         147.3 |  141.8 |        3.36x |   1.62x |       1.04x |
+|            | Mem, largest call MiB |       722 |  1664 |           276 |    113 |        6.38x |  14.73x |       2.44x |
+|            | Mem, average call MiB |       311 |  1112 |           182 |     71 |        4.39x |  15.68x |       2.56x |
 +------------+-----------------------+-----------+-------+---------------+--------+--------------+---------+-------------+
 
 FP16 - WHOLE TRAINING STEP (3 batches)
 +------------+------------------+-----------+------+--------+--------------+---------+
 | Variant    | Metric           | efficient | flex | custom | vs efficient | vs flex |
 +------------+------------------+-----------+------+--------+--------------+---------+
-| pu         | Step time, ms    |      2087 | 1892 |   1856 |        1.12x |   1.02x |
-|            | Peak memory, GiB |      8.44 | 7.26 |   7.07 |        1.19x |   1.03x |
+| pu         | Step time, ms    |      2028 | 1823 |   1752 |        1.16x |   1.04x |
+|            | Peak memory, GiB |      8.44 | 7.26 |   6.94 |        1.22x |   1.05x |
 +------------+------------------+-----------+------+--------+--------------+---------+
-| pufree_sec | Step time, ms    |      2363 | 1986 |   1953 |        1.21x |   1.02x |
-|            | Peak memory, GiB |      9.02 | 9.59 |   9.02 |        1.00x |   1.06x |
+| pufree_sec | Step time, ms    |      2366 | 1997 |   1942 |        1.22x |   1.03x |
+|            | Peak memory, GiB |      9.02 | 9.59 |   8.64 |        1.04x |   1.11x |
 +------------+------------------+-----------+------+--------+--------------+---------+
-| pufree     | Step time, ms    |      2123 | 1779 |   1763 |        1.20x |   1.01x |
-|            | Peak memory, GiB |      9.24 | 8.88 |   8.50 |        1.09x |   1.05x |
+| pufree     | Step time, ms    |      1947 | 1692 |   1616 |        1.21x |   1.05x |
+|            | Peak memory, GiB |      9.24 | 8.88 |   8.24 |        1.12x |   1.08x |
 +------------+------------------+-----------+------+--------+--------------+---------+
 
 
-Kernel-only memory is peak above the inputs: measured for pufree_sec (rerun with the
-fixed baseline); pu and pufree are corrected by calculation (not re-measured).
+Kernel-only memory is peak above the inputs.
 Whole step: precision applies to decoder + task heads; the encoder stays bf16.
+
+
+TRAINING LOSS - 40 STEPS, pufree (bf16-mixed, same seed / data order / initial weights)
++-------------+----------------+---------+----------------+
+| Steps       | efficient loss |  custom | custom vs eff. |
++-------------+----------------+---------+----------------+
+| 0-9         |        45.2661 | 45.1342 |         -0.29% |
+| 10-19       |        27.3445 | 27.2881 |         -0.21% |
+| 20-29       |        25.1072 | 25.3900 |         +1.13% |
+| 30-39       |        23.4998 | 23.4741 |         -0.11% |
++-------------+----------------+---------+----------------+
+
++------------------+-----------+----------+---------------------+
+| Metric           | efficient |   custom | custom is           |
++------------------+-----------+----------+---------------------+
+| Mean step, ms    |    1926.4 |   1536.2 | 1.25x faster        |
+| Peak memory, GiB |      8.88 |     8.29 | about 7% lower      |
++------------------+-----------+----------+---------------------+
+
+Loss windows agree within 1.2%; single steps differ by up to about 12%.
+One seed, 40 steps: not evidence that either backend learns better.
+Step time is the mean after the first 5 (warm-up) steps.

@@ -72,7 +72,7 @@ vector<Tensor> attn_fwd(
 }
 
 template <typename T, int DH>
-vector<Tensor> backward(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse, Tensor delta,
+vector<Tensor> backward(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse,
                    optional<Tensor> mask, optional<Tensor> q_valid,
                    optional<Tensor> kv_valid, float scale) {
   int B = q.size(0);
@@ -83,6 +83,9 @@ vector<Tensor> backward(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse, T
   Tensor dq = empty(q.sizes(), q.options());
   Tensor dk = empty(k.sizes(), k.options());
   Tensor dv = empty(v.sizes(), v.options());
+
+  // new delta
+  Tensor delta = empty({B, H, Q}, q.options().dtype(kFloat));
 
   Strides qs = {q.stride(0), q.stride(1), q.stride(2), q.stride(3)};
   Strides ks = {k.stride(0), k.stride(1), k.stride(2), k.stride(3)};
@@ -105,7 +108,7 @@ vector<Tensor> backward(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse, T
     kv_ptr = kv_valid->data_ptr<bool>();
   }
 
-  // lse and delta are (B, H, Q) float32 contiguous
+  // lse are (B, H, Q) float32 contiguous
   dim3 grid((Q + kThreads - 1) / kThreads, H, B);
   attention_backward_dq<T, DH><<<grid, kThreads, 0, at::cuda::getCurrentCUDAStream()>>>(
       q.data_ptr<T>(), k.data_ptr<T>(), v.data_ptr<T>(), dout.data_ptr<T>(),
@@ -123,26 +126,25 @@ vector<Tensor> backward(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse, T
 }
 
 template <typename T>
-vector<Tensor> backward_dh(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse, Tensor delta,
+vector<Tensor> backward_dh(Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse,
                       optional<Tensor> mask, optional<Tensor> q_valid,
                       optional<Tensor> kv_valid, float scale) {
   int dh = q.size(3);
-  if (dh == 4)  return backward<T, 4>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, scale);
-  if (dh == 8)  return backward<T, 8>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, scale);
-  if (dh == 16) return backward<T, 16>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, scale);
-  return backward<T, 32>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, scale);
+  if (dh == 4)  return backward<T, 4>(q, k, v, dout, lse, mask, q_valid, kv_valid, scale);
+  if (dh == 8)  return backward<T, 8>(q, k, v, dout, lse, mask, q_valid, kv_valid, scale);
+  if (dh == 16) return backward<T, 16>(q, k, v, dout, lse, mask, q_valid, kv_valid, scale);
+  return backward<T, 32>(q, k, v, dout, lse, mask, q_valid, kv_valid, scale);
 }
 
 // dout: (B, H, Q, Dh) any strides; lse: forward's (B, H, Q) float32 (log2 domain);
-// delta: (B, H, Q) float32 = sum_d(out * dout). Returns {dq, dk, dv}, contiguous, in q.dtype.
 // `split` is unused (kept for the python signature).
 vector<Tensor> attn_bwd(
-    Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse, Tensor delta,
+    Tensor q, Tensor k, Tensor v, Tensor dout, Tensor lse,
     optional<Tensor> mask, optional<Tensor> q_valid, optional<Tensor> kv_valid,
     double scale, int64_t /*split*/) {
   c10::cuda::CUDAGuard guard(q.device());
   float s = scale;
-  if (q.scalar_type() == kFloat) return backward_dh<float>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, s);
-  if (q.scalar_type() == kHalf)  return backward_dh<Half>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, s);
-  return backward_dh<BFloat16>(q, k, v, dout, lse, delta, mask, q_valid, kv_valid, s);
+  if (q.scalar_type() == kFloat) return backward_dh<float>(q, k, v, dout, lse, mask, q_valid, kv_valid, s);
+  if (q.scalar_type() == kHalf)  return backward_dh<Half>(q, k, v, dout, lse, mask, q_valid, kv_valid, s);
+  return backward_dh<BFloat16>(q, k, v, dout, lse, mask, q_valid, kv_valid, s);
 }
