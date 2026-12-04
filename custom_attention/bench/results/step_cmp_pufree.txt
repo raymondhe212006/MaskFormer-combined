@@ -1,0 +1,61 @@
+
+TIME per training step, ms (eager, GPU synced around every stage)
+                                                      flex       torch      custom
+whole step                                          1888.6      2062.8      1691.9
+  decoder, forward + backward                        507.2       678.4       308.0
+    of which q_ca (fwd + bwd, 4 layers)              162.9       427.0       102.5
+    of which kv_ca (fwd + bwd)                       141.1       122.4        80.3
+    of which q_sa (fwd + bwd)                         11.9        10.9         9.4
+  everything else (encoder, loss, optimizer, ...)      1381.4      1384.4      1383.9
+    encoder, forward + backward                     1057.9      1056.2      1057.4
+    loss                                             177.2       173.4       178.3
+    grad clip + optimizer step                        33.4        39.7        32.8
+forward / backward (whole model)                  567/1092    493/1336     483/977
+
+MEMORY per training step, GiB (peak allocated within each part)
+                                                      flex       torch      custom
+step peak                                            10.62        9.95        9.59
+  before the decoder (weights, batch, encoder)        3.22        3.22        3.22
+  during decoder layers (forward)                     9.16        8.59        8.33
+  during task heads / end of forward                 10.62        9.95        9.59
+  loss                                               10.21        9.53        9.17
+  backward                                            9.86        8.94        8.83
+kept after the encoder (non-decoder)                  3.14        3.14        3.14
+kept by the decoder forward (activations)             5.56        4.82        4.47
+transient spike inside q_ca / kv_ca                   1.75        1.69        1.69
+
+ATTENTION KERNEL (custom | SDPA efficient | flex_attention) per call in the real decoder, then mask prep and kernel + prep totals; excludes projections
+                                                      flex       torch      custom
+q_ca  queries<-nodes: fwd ms                           7.3         5.6        10.9
+q_ca  queries<-nodes: bwd ms                          25.3        92.1        13.4
+q_ca  queries<-nodes: kept MiB (saved for bwd + out)         2.1         193         1.1
+q_ca  queries<-nodes: fwd peak MiB                     2.2         193         1.1
+q_ca  queries<-nodes: bwd peak MiB                     256        72.6         130
+kv_ca nodes<-queries: fwd ms                           3.3         5.3         3.1
+kv_ca nodes<-queries: bwd ms                          25.3        18.6        14.6
+kv_ca nodes<-queries: kept MiB (saved for bwd + out)         136         201        72.0
+kv_ca nodes<-queries: fwd peak MiB                     144         201        72.0
+kv_ca nodes<-queries: bwd peak MiB                    12.0         554         138
+q_sa  query self-attn: fwd ms                          0.4         0.2         0.2
+q_sa  query self-attn: bwd ms                          0.6         0.3         0.4
+q_sa  query self-attn: kept MiB (saved for bwd + out)         2.1         2.1         1.1
+q_sa  query self-attn: fwd peak MiB                    2.3         2.1         1.1
+q_sa  query self-attn: bwd peak MiB                    4.1         9.6         4.1
+ALL kernels, 4 layers: fwd+bwd ms / step               249         488         170
+ALL kernels, 4 layers: kept GiB / step                 0.5         1.5         0.3
+mask prep before the kernel: ms / step (flex build_sparse_ca, torch merge_masks)        82.2         8.2         0.0
+mask prep: kept GiB / step                             0.3         0.5         0.0
+mask prep: peak MiB, worst call                       1664         128         0.0
+KERNEL + MASK PREP, 4 layers: fwd+bwd ms / step         332         497         170
+KERNEL + MASK PREP, 4 layers: kept GiB / step          0.8         2.0         0.3
+
+for reference, the whole Attention module (includes qkv/out projections, and dense-mask prep for torch)
+                                                      flex       torch      custom
+q_ca: module peak MiB (proj + attn + out_proj)         486         550         357
+kv_ca: module peak MiB (proj + attn + out_proj)         496         463         366
+
+flex BlockMask build and the dense mask for torch are made outside the kernel call, so they are not in the kernel rows.
+
+speed vs torch (efficient), whole step / decoder:
+  flex     step 1.09x   decoder 1.34x  (>1 = faster than torch)
+  custom   step 1.22x   decoder 2.20x  (>1 = faster than torch)

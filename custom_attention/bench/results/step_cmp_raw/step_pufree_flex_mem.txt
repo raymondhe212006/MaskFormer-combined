@@ -1,0 +1,102 @@
+
+[MemCheckpoints] step 1 (eager), 1.9s
+checkpoint                          allocated    delta  peak since prev
+step start (weights + batch)          0.69 GiB   +0.69         0.69 GiB
+encoder done                          3.11 GiB   +2.43         3.19 GiB
+task mask                             3.33 GiB   +0.22         3.40 GiB
+L0 q_ca (queries<-nodes)              3.94 GiB   +0.60         5.08 GiB
+L0 kv_ca (nodes<-queries)             4.41 GiB   +0.47         4.50 GiB
+L0 layer done                         4.63 GiB   +0.22         4.66 GiB
+task classification                   4.63 GiB   +0.00         4.69 GiB
+task mask                             4.85 GiB   +0.22         4.92 GiB
+L1 q_ca (queries<-nodes)              5.33 GiB   +0.48         6.48 GiB
+L1 kv_ca (nodes<-queries)             5.80 GiB   +0.47         5.83 GiB
+L1 layer done                         6.02 GiB   +0.22         6.11 GiB
+task classification                   5.96 GiB   -0.06         6.02 GiB
+task mask                             6.18 GiB   +0.22         6.24 GiB
+L2 q_ca (queries<-nodes)              6.66 GiB   +0.48         7.81 GiB
+L2 kv_ca (nodes<-queries)             7.13 GiB   +0.47         7.16 GiB
+L2 layer done                         7.35 GiB   +0.22         7.44 GiB
+task classification                   7.29 GiB   -0.06         7.35 GiB
+task mask                             7.51 GiB   +0.22         7.57 GiB
+L3 q_ca (queries<-nodes)              7.99 GiB   +0.48         9.13 GiB
+L3 kv_ca (nodes<-queries)             8.46 GiB   +0.47         8.49 GiB
+L3 layer done                         8.68 GiB   +0.22         8.77 GiB
+task classification                   8.49 GiB   -0.18         8.68 GiB
+task mask                             8.71 GiB   +0.22         8.78 GiB
+task incidence                        9.41 GiB   +0.69         9.53 GiB
+task regression                       9.53 GiB   +0.13        10.60 GiB  <-- step peak
+full forward done                     9.41 GiB   -0.13         9.53 GiB
+loss done                             9.51 GiB   +0.10        10.18 GiB
+before backward                       8.87 GiB   -0.64         9.51 GiB
+after backward                        0.37 GiB   -8.51         9.83 GiB
+before optimizer step                 0.37 GiB   +0.00         0.37 GiB
+after optimizer step                  0.37 GiB   -0.00         0.37 GiB
+
+[MemCheckpoints] step 2 (eager), 1.8s
+checkpoint                          allocated    delta  peak since prev
+step start (weights + batch)          0.69 GiB   +0.69         0.69 GiB
+encoder done                          3.05 GiB   +2.36         3.12 GiB
+task mask                             3.27 GiB   +0.22         3.33 GiB
+L0 q_ca (queries<-nodes)              3.87 GiB   +0.60         5.02 GiB
+L0 kv_ca (nodes<-queries)             4.34 GiB   +0.47         4.44 GiB
+L0 layer done                         4.56 GiB   +0.22         4.59 GiB
+task classification                   4.57 GiB   +0.00         4.63 GiB
+task mask                             4.79 GiB   +0.22         4.85 GiB
+L1 q_ca (queries<-nodes)              5.27 GiB   +0.48         6.41 GiB
+L1 kv_ca (nodes<-queries)             5.73 GiB   +0.47         5.76 GiB
+L1 layer done                         5.95 GiB   +0.22         6.05 GiB
+task classification                   5.89 GiB   -0.06         5.95 GiB
+task mask                             6.12 GiB   +0.22         6.18 GiB
+L2 q_ca (queries<-nodes)              6.59 GiB   +0.48         7.74 GiB
+L2 kv_ca (nodes<-queries)             7.06 GiB   +0.47         7.09 GiB
+L2 layer done                         7.28 GiB   +0.22         7.38 GiB
+task classification                   7.22 GiB   -0.06         7.28 GiB
+task mask                             7.44 GiB   +0.22         7.51 GiB
+L3 q_ca (queries<-nodes)              7.92 GiB   +0.48         9.07 GiB
+L3 kv_ca (nodes<-queries)             8.39 GiB   +0.47         8.42 GiB
+L3 layer done                         8.61 GiB   +0.22         8.70 GiB
+task classification                   8.42 GiB   -0.18         8.61 GiB
+task mask                             8.65 GiB   +0.22         8.71 GiB
+task incidence                        9.34 GiB   +0.69         9.46 GiB
+task regression                       9.47 GiB   +0.13        10.53 GiB  <-- step peak
+full forward done                     9.34 GiB   -0.13         9.47 GiB
+loss done                             9.42 GiB   +0.08        10.11 GiB
+before backward                       8.78 GiB   -0.64         9.42 GiB
+after backward                        0.37 GiB   -8.42         9.77 GiB
+before optimizer step                 0.37 GiB   +0.00         0.37 GiB
+after optimizer step                  0.37 GiB   -0.00         0.37 GiB
+
+[MemCheckpoints] step 3 (eager), 1.9s
+checkpoint                          allocated    delta  peak since prev
+step start (weights + batch)          0.69 GiB   +0.69         0.69 GiB
+encoder done                          3.14 GiB   +2.45         3.22 GiB
+task mask                             3.36 GiB   +0.22         3.42 GiB
+L0 q_ca (queries<-nodes)              3.96 GiB   +0.60         5.11 GiB
+L0 kv_ca (nodes<-queries)             4.44 GiB   +0.47         4.53 GiB
+L0 layer done                         4.66 GiB   +0.22         4.69 GiB
+task classification                   4.66 GiB   +0.00         4.72 GiB
+task mask                             4.88 GiB   +0.22         4.94 GiB
+L1 q_ca (queries<-nodes)              5.36 GiB   +0.48         6.51 GiB
+L1 kv_ca (nodes<-queries)             5.83 GiB   +0.47         5.86 GiB
+L1 layer done                         6.05 GiB   +0.22         6.14 GiB
+task classification                   5.99 GiB   -0.06         6.05 GiB
+task mask                             6.21 GiB   +0.22         6.27 GiB
+L2 q_ca (queries<-nodes)              6.69 GiB   +0.48         7.83 GiB
+L2 kv_ca (nodes<-queries)             7.16 GiB   +0.47         7.19 GiB
+L2 layer done                         7.38 GiB   +0.22         7.47 GiB
+task classification                   7.32 GiB   -0.06         7.38 GiB
+task mask                             7.54 GiB   +0.22         7.60 GiB
+L3 q_ca (queries<-nodes)              8.02 GiB   +0.48         9.16 GiB
+L3 kv_ca (nodes<-queries)             8.48 GiB   +0.47         8.51 GiB
+L3 layer done                         8.70 GiB   +0.22         8.80 GiB
+task classification                   8.52 GiB   -0.18         8.70 GiB
+task mask                             8.74 GiB   +0.22         8.80 GiB
+task incidence                        9.43 GiB   +0.69         9.56 GiB
+task regression                       9.56 GiB   +0.13        10.62 GiB  <-- step peak
+full forward done                     9.44 GiB   -0.13         9.56 GiB
+loss done                             9.55 GiB   +0.11        10.21 GiB
+before backward                       8.91 GiB   -0.64         9.55 GiB
+after backward                        0.37 GiB   -8.54         9.86 GiB
+before optimizer step                 0.37 GiB   +0.00         0.37 GiB
+after optimizer step                  0.37 GiB   -0.00         0.37 GiB

@@ -18,16 +18,23 @@ from torch.nn.attention.flex_attention import BlockMask, _score_mod_signature, f
 from torch.nn.functional import scaled_dot_product_attention
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
+from hepattn.models.custom_attention import custom_attention
 from hepattn.models.norm import NORM_TYPES
 from hepattn.utils.bert_padding import pad_input, unpad_input
 
-ATTN_TYPES = {"torch": scaled_dot_product_attention, "flex": flex_attention, "flash": flash_attn_func, "flash-varlen": flash_attn_varlen_func}
+ATTN_TYPES = {
+    "torch": scaled_dot_product_attention,
+    "flex": flex_attention,
+    "flash": flash_attn_func,
+    "flash-varlen": flash_attn_varlen_func,
+    "custom": custom_attention,
+}
 
 # Which attentiom types support varlen / kv padding
-VARLEN_ATTN_TYPES = ["torch", "flash-varlen"]
+VARLEN_ATTN_TYPES = ["torch", "flash-varlen", "custom"]
 
 # Which attention types support attention masking
-ATTN_MASK_ATTN_TYPES = ["torch", "flex"]
+ATTN_MASK_ATTN_TYPES = ["torch", "flex", "custom"]
 
 # Which attention types support attention biasing
 ATTN_BIAS_ATTN_TYPES = ["torch"]
@@ -419,6 +426,11 @@ class Attention(nn.Module):
 
             if n_pad or d_pad:
                 out = out[..., :N, :D]    
+
+        # Custom CUDA kernel: reads the bool mask and the padding masks directly, no head-dim padding
+        elif self.attn_type == "custom":
+            assert not isinstance(attn_mask, BlockMask)
+            out = self.attn(q, k, v, mask=attn_mask, q_mask=q_mask, kv_mask=kv_mask, scale=q.shape[-1] ** -0.5)
 
         # Standard torch attention
         elif self.attn_type == "torch":

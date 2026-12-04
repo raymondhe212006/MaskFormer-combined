@@ -203,8 +203,8 @@ model:
             hybrid_norm: true
             attn_kwargs:
               num_heads: 16
-              attn_type: flex
-              torch_compile: true
+              attn_type: custom
+              torch_compile: false
 
       matcher:
         class_path: hepattn.models.matcher.Matcher

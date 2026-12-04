@@ -1,0 +1,86 @@
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.0.0
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+docker : 
+At C:\Users\Raymo\Desktop\MaskFormer\run_softmax_bwd_test.ps1:7 char:1
++ docker run --rm --gpus all --ipc=host `
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[notice] A new release of pip is available: 25.3 -> 26.3
+[notice] To update, run: python -m pip install --upgrade pip
+ninja: no work to do.
+PASS  Dh=4   float32   contig dA
+
+PASS  Dh=4   float32   noncontig dA
+
+PASS  Dh=4   bfloat16  contig dA
+
+PASS  Dh=4   bfloat16  noncontig dA
+
+PASS  Dh=8   float32   contig dA
+
+PASS  Dh=8   float32   noncontig dA
+
+PASS  Dh=8   bfloat16  contig dA
+
+PASS  Dh=8   bfloat16  noncontig dA
+
+PASS  Dh=16  float32   contig dA
+
+PASS  Dh=16  float32   noncontig dA
+
+PASS  Dh=16  bfloat16  contig dA
+
+PASS  Dh=16  bfloat16  noncontig dA
+
+PASS  Dh=32  float32   contig dA
+
+PASS  Dh=32  float32   noncontig dA
+
+PASS  Dh=32  bfloat16  contig dA
+
+PASS  Dh=32  bfloat16  noncontig dA
+
+
+96/96 passed
+
+speed (ms per launch, noncontig dA like the real call):
+ Dh     dtype           B,H,Q   slow ms   fast ms  speedup
+  8  bfloat16       1,16,1536    0.0170    0.0198    0.86x
+  8  bfloat16        4,16,512    0.0174    0.0225    0.77x
+  8  bfloat16      1,16,32768    0.0358    0.0305    1.18x
+  8   float32       1,16,1536    0.0223    0.0224    0.99x
+  8   float32        4,16,512    0.0233    0.0215    1.08x
+  8   float32      1,16,32768    0.0438    0.0259    1.69x
+ 16  bfloat16       1,16,1536    0.0214    0.0240    0.89x
+ 16  bfloat16        4,16,512    0.0205    0.0200    1.02x
+ 16  bfloat16      1,16,32768    0.0712    0.0437    1.63x
+ 16   float32       1,16,1536    0.0176    0.0178    0.99x
+ 16   float32        4,16,512    0.0199    0.0216    0.92x
+ 16   float32      1,16,32768    0.0853    0.0631    1.35x
+  4  bfloat16       1,16,1536    0.0215    0.0187    1.15x
+  4  bfloat16        4,16,512    0.0204    0.0195    1.05x
+  4  bfloat16      1,16,32768    0.0237    0.0225    1.05x
+  4   float32       1,16,1536    0.0193    0.0193    1.00x
+  4   float32        4,16,512    0.0236    0.0207    1.14x
+  4   float32      1,16,32768    0.0248    0.0214    1.16x
+ 32  bfloat16       1,16,1536    0.0201    0.0204    0.98x
+ 32  bfloat16        4,16,512    0.0197    0.0216    0.91x
+ 32  bfloat16      1,16,32768    0.1527    0.0962    1.59x
+ 32   float32       1,16,1536    0.0229    0.0200    1.14x
+ 32   float32        4,16,512    0.0188    0.0252    0.75x
+ 32   float32      1,16,32768    0.3172    0.2513    1.26x

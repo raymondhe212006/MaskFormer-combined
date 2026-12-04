@@ -1,0 +1,50 @@
+
+[TimeCheckpoints] eager, mean of 4 steps after 1 warm-up: step 2519.0 ms
+stage                                                  time of step
+data wait (between steps)                          126.8 ms    5.0%   (not part of the step)
+forward                                            396.0 ms   15.7%
+loss                                              1548.9 ms   61.5%
+backward                                           513.2 ms   20.4%
+grad clip + optimizer step                          35.0 ms    1.4%
+other (unhooked: callbacks, logging, ...)           25.9 ms    1.0%
+
+-- per module: forward and backward (each includes everything inside it; rows overlap) --
+module                                           fwd ms   bwd ms  bwd % of backward  bwd/fwd
+module: decoder                                   255.7    230.0              44.8%      0.9
+module: encoder                                    71.5    192.4              37.5%      2.7
+  decoder L3 (whole layer)                         15.3     58.0              11.3%      3.8
+  decoder L2 (whole layer)                         14.9     51.1               9.9%      3.4
+  decoder L1 (whole layer)                         14.8     50.1               9.8%      3.4
+  decoder L0 (whole layer)                         15.5     48.4               9.4%      3.1
+  task regression                                  47.3      2.3               0.5%      0.0
+  task mask                                        15.3     21.1               4.1%      1.4  x5
+    decoder L3 kv_ca (nodes<-queries)               3.7     30.3               5.9%      8.3
+    decoder L2 q_ca (queries<-nodes)                7.2     23.5               4.6%      3.3
+    decoder L3 q_ca (queries<-nodes)                7.5     22.9               4.5%      3.0
+    decoder L1 q_ca (queries<-nodes)                7.2     23.1               4.5%      3.2
+    decoder L0 q_ca (queries<-nodes)                7.4     21.9               4.3%      3.0
+    decoder L2 kv_ca (nodes<-queries)               3.6     23.3               4.5%      6.5
+    decoder L1 kv_ca (nodes<-queries)               3.6     22.7               4.4%      6.3
+    decoder L0 kv_ca (nodes<-queries)               3.8     22.1               4.3%      5.8
+  task incidence                                    8.1     11.1               2.2%      1.4
+  task classification                               2.5      2.4               0.5%      1.0  x4
+    decoder L0 q_sa (query self-attn)               1.9      2.3               0.5%      1.2
+    decoder L3 q_sa (query self-attn)               1.5      2.4               0.5%      1.6
+    decoder L2 q_sa (query self-attn)               1.6      2.2               0.4%      1.4
+    decoder L1 q_sa (query self-attn)               1.5      2.2               0.4%      1.5
+    decoder L3 kv_dense (node dense)                0.7      1.6               0.3%      2.3
+    decoder L2 kv_dense (node dense)                0.7      1.5               0.3%      2.1
+    decoder L1 kv_dense (node dense)                0.7      1.4               0.3%      2.0
+    decoder L0 kv_dense (node dense)                0.7      1.3               0.3%      2.0
+    decoder L3 q_dense (query dense)                0.5      0.6               0.1%      1.2
+    decoder L1 q_dense (query dense)                0.5      0.6               0.1%      1.1
+module: input net 0                                 1.1      n/a                            
+    decoder L0 q_dense (query dense)                0.5      0.5               0.1%      1.1
+    decoder L2 q_dense (query dense)                0.5      0.4               0.1%      0.8
+
+-- inside loss (these overlap the loss row) --
+loss: decoder costs                                978.3 ms   38.8%
+loss: decoder losses                               471.9 ms   18.7%
+loss: matching + permute                            98.5 ms    3.9%
+loss: encoder losses                                 0.0 ms    0.0%
+loss: prepare targets/outputs                        0.0 ms    0.0%

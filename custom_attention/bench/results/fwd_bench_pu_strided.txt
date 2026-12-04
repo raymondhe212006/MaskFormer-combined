@@ -1,0 +1,259 @@
+##############################################################################################################
+# custom attention v1 (forward only) - benchmark after adding STRIDE SUPPORT          variant: pu
+# Compared with the previous results in this folder (fwd_bench_pu.txt), which are the same kernel with the host
+# making q/k/v and the mask contiguous before every launch.
+#
+# CHANGES TO THE FORWARD THAT PRODUCED THESE NUMBERS
+#   1. Host (custom_attention_host.cu): removed .contiguous() on q, k, v and on the (B,Q,K) mask. They were copying
+#      the transposed head views from separate_heads (q/k/v) and the transposed kv_ca mask on every call.
+#      Only q_valid / kv_valid are still made contiguous (tiny, (B,Q) / (B,K) bytes, already contiguous in practice).
+#   2. Kernel (custom_attention_kernels.cuh): new `Strides {b, h, qkv(row), hd}` for q, k and v and `MaskStrides
+#      {b, q, k}` for the mask, passed to attention_forward as arguments (read from tensor.stride(i) on the host).
+#        - q / k / v base pointers: b * stride.b + h * stride.h (was offset * N * head_dim)
+#        - q load:   q[row * q.qkv + i * q.hd]
+#        - K/V tile: k[(tile_start + key) * k.qkv + d * k.hd], same for v (loads stay mostly coalesced: the head
+#                    dim has stride 1 in the model's views)
+#        - mask:     mask[b * m.b + row * m.q + key * m.k]  -> handles the contiguous q_ca mask AND the transposed
+#                    kv_ca view without a copy; batch stride 0 (expanded masks) also works
+#   3. Unchanged: out / lse are contiguous (at::empty), online softmax, fp32 accumulation, native fp32/fp16/bf16 loads.
+#
+# EFFECT (forward only, sum over the 8 captured cross-attention calls, RTX 4090 Laptop)
+#                         before (copies)           after (strides)         custom_org
+#   pu      time             77.7 ms                    45.8 ms                 162.7 ms
+#   pu      peak memory       166 MiB                     36 MiB                   36 MiB   (matches the original)
+#   kv_ca layer 0 time    10.2 ms -> 2.6 ms (org 3.7 ms);  q_ca time unchanged (~9 ms)
+# Memory is now exactly out + lse: the earlier extra was the contiguous copies (q/k/v and the 64-96 MiB mask).
+# Not covered: backward (attn_bwd is still a stub) - this is a forward-only comparison.
+##############################################################################################################
+
+== forward bench: org=custom_attention_kernels_org.cu new=custom_attention_host.cu variant=pu data=<repo>\data
+docker : Seed set to 42
+At <repo>\run_fwd_bench.ps1:62 char:3
++   docker run --rm --gpus all --ipc=host `
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Seed set to 42:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Split the 5 files used from /toydata into train 4, val 1, test 0 (split=[4, 1, 0], split_seed=42)
+Using bfloat16 Automatic Mixed Precision (AMP)
+Trainer already configured with model summary callbacks: [<class 'lightning.pytorch.callbacks.model_summary.ModelSummary'>]. Skipping 
+setting a default `ModelSummary` callback.
+GPU available: True (cuda), used: True
+TPU available: False, using: 0 TPU cores
+HPU available: False, using: 0 HPUs
+Seed set to 42
+----------------------------------------------------------------------------------------------------
+WARNING: this hepattn has no FeatureScaler(strict=...); loading configs/toy_rechit_var_transform_pu.yaml without strict checking (missing variables fall back to identity).
+WARNING: this hepattn has no FeatureScaler(strict=...); loading configs/toy_simcluster_var_transform_pu.yaml without strict checking (missing variables fall back to identity).
+Loading HGCAL dataset from 4 parquet files with -1 samples (4/4 files, 4,000 events in them)
+Using topocluster collection 'RecHitHGC' and particle collection 'SimCluster'
+
+  0%|          | 0/13 [00:00<?, ?it/s]
+100%|ΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûê| 13/13 [00:00<00:00, 269.31it/s]
+
+  0%|          | 0/13 [00:00<?, ?it/s]
+100%|ΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûê| 13/13 [00:00<00:00, 232.50it/s]
+Removing 55 events with no nodes or too many nodes or particles
+0/4000 events with no nodes
+0/4000 events with too many nodes
+0/4000 events with too many particles
+Number of events after filtering: 3945
+Seed set to 42
+WARNING: this hepattn has no FeatureScaler(strict=...); loading configs/toy_rechit_var_transform_pu.yaml without strict checking (missing variables fall back to identity).
+WARNING: this hepattn has no FeatureScaler(strict=...); loading configs/toy_simcluster_var_transform_pu.yaml without strict checking (missing variables fall back to identity).
+Loading HGCAL dataset from 1 parquet files with -1 samples (1/1 files, 1,000 events in them)
+Using topocluster collection 'RecHitHGC' and particle collection 'SimCluster'
+
+  0%|          | 0/13 [00:00<?, ?it/s]
+100%|ΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûê| 13/13 [00:00<00:00, 1446.50it/s]
+
+  0%|          | 0/13 [00:00<?, ?it/s]
+100%|ΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûêΓûê| 13/13 [00:00<00:00, 1433.12it/s]
+Removing 13 events with no nodes or too many nodes or particles
+0/1000 events with no nodes
+0/1000 events with too many nodes
+0/1000 events with too many particles
+Number of events after filtering: 987
+Created training dataset with 3,945 events
+Created validation dataset with 987 events
+Saved dataset counts and cutflow to /repo/logs/toy_rechit_pu_20261201-T212226/dataset_counts.json
+---------------------------------------------------------------------------------------------------- 
+
+LOCAL_RANK: 0 - CUDA_VISIBLE_DEVICES: [0]
+Loading `train_dataloader` to estimate number of stepping batches.
+Instantiating train dataloader on rank 0
+Creating fit dataloader with 3,945 events
+/usr/local/lib/python3.12/dist-packages/lightning/pytorch/utilities/_pytree.py:21: `isinstance(treespec, LeafSpec)` is deprecated, use 
+`isinstance(treespec, TreeSpec) and treespec.is_leaf()` instead.
+/usr/local/lib/python3.12/dist-packages/lightning/pytorch/loops/fit_loop.py:310: The number of training batches (10) is smaller than the 
+logging interval Trainer(log_every_n_steps=25). Set a lower value for log_every_n_steps if you want to see logs for the training epoch.
+
+  | Name               | Type               | Params | Mode 
+------------------------------------------------------------------
+0 | model              | MaskFormer         | 2.7 M  | train
+1 | obj_accuracy_micro | MulticlassAccuracy | 0      | train
+2 | obj_accuracy_macro | MulticlassAccuracy | 0      | train
+3 | eff                | BinaryRecall       | 0      | train
+4 | fake               | BinaryRecall       | 0      | train
+5 | pur                | BinaryPrecision    | 0      | train
+------------------------------------------------------------------
+2.7 M     Trainable params
+0         Non-trainable params
+2.7 M     Total params
+10.872    Total estimated model params size (MB)
+370       Modules in train mode
+0         Modules in eval mode
+--------------------------------------------------------------------------------
+compiling model...
+ -> compiling model.encoder...
+ -> compiling model.decoder...
+-------------------------------------------------------------------------------- 
+
+--------------------------------------------------------------------------------
+log dir: '/repo/logs/toy_rechit_pu_20261201-T212226'
+--------------------------------------------------------------------------------
+Instantiating train dataloader on rank 0
+Creating fit dataloader with 3,945 events
+Instantiating validation dataloader on rank 0
+Creating test dataloader with 987 events
+Instantiating train dataloader on rank 0
+Creating fit dataloader with 3,945 events
+Instantiating train dataloader on rank 0
+Creating fit dataloader with 3,945 events
+
+Training: |          | 0/? [00:00<?, ?it/s][AttnFwd] custom_org: /build_org/hca_custom_attention_kernels_org.so
+[AttnFwd] custom_new: /build_new/hca_custom_attention_host.so
+[AttnCompare] decoder switched to the torch backend; capturing batch 0; backends ['custom_org', 'custom_new', 'efficient', 'flex', 'flex+bm']
+
+Training:   0%|          | 0/10 [00:00<?, ?it/s]
+/usr/local/lib/python3.12/dist-packages/torch/_dynamo/variables/functions.py:1946: UserWarning: Dynamo does not know how to trace the 
+builtin `flash_attn_2_cuda.pybind11_detail_function_record_v1_system_libstdcpp_gxx_abi_1xxx_use_cxx11_abi_1.varlen_fwd.` This function is 
+either a Python builtin (e.g. _warnings.warn) or a third-party C/C++ Python extension (perhaps created with pybind).
+If it is a Python builtin, please file an issue on GitHub so the PyTorch team can add support for it and see the next case for a 
+workaround.
+If it is a third-party C/C++ Python extension, please either wrap it into a PyTorch-understood custom operator (see 
+https://pytorch.org/tutorials/advanced/custom_ops_landing_page.html for more details) or, if it is traceable, use 
+`torch.compiler.allow_in_graph`.
+  torch._dynamo.utils.warn_once(explanation + "\n" + "\n".join(hints))
+/usr/local/lib/python3.12/dist-packages/torch/_inductor/lowering.py:7627: UserWarning: 
+Online softmax is disabled on the fly since Inductor decides to
+split the reduction. Cut an issue to PyTorch if this is an
+important use case and you want to speed it up with online
+softmax.
+
+  warnings.warn(
+/usr/local/lib/python3.12/dist-packages/torch/_inductor/lowering.py:7627: UserWarning: 
+Online softmax is disabled on the fly since Inductor decides to
+split the reduction. Cut an issue to PyTorch if this is an
+important use case and you want to speed it up with online
+softmax.
+
+  warnings.warn(
+Epoch 0:   0%|          | 0/10 [00:00<?, ?it/s] 
+Epoch 0:  10%|Γûê         | 1/10 [01:46<15:59,  0.01it/s]
+Epoch 0:  10%|Γûê         | 1/10 [01:46<15:59,  0.01it/s, v_num=f846]
+[AttnCompare] 8 cross-attention calls captured at batch 0; device NVIDIA GeForce RTX 4090 Laptop GPU; PASS = finite and every rel. error <= 0.02
+
+layer 0 kv_ca: B=1 H=16 Q=65536 K=1536 Dh=8 float32  q stride (8388608, 8, 128, 1)  density 23.222%  rows with no visible key 67.5%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       2.67e-06          0      0.0e+00     3.653       36
+  custom_new       2.92e-06          0      0.0e+00     2.632       36
+  efficient        1.10e-06          0      0.0e+00    33.131      416
+  flex             7.99e-04          0      0.0e+00     2.678      139
+  flex+bm          7.99e-04          0      0.0e+00    31.056     2497
+  bm build    build_sparse_ca alone                            28.418     2497
+
+layer 0 q_ca: B=1 H=16 Q=1536 K=65536 Dh=8 float32  q stride (196608, 8, 128, 1)  density 23.222%  rows with no visible key 0.0%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       2.84e-07          0            -    35.826        1
+  custom_new       7.87e-06          0            -     8.787        1
+  efficient        1.92e-06          0            -    37.918      385
+  flex             9.13e-04          0            -     6.024      131
+  flex+bm          9.13e-04          0            -    34.520     2497
+  bm build    build_sparse_ca alone                            30.084     2497
+
+layer 1 kv_ca: B=1 H=16 Q=65536 K=1536 Dh=8 float32  q stride (8388608, 8, 128, 1)  density 21.323%  rows with no visible key 67.5%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       2.63e-06          0      0.0e+00     3.694       36
+  custom_new       2.63e-06          0      0.0e+00     2.602       36
+  efficient        1.05e-06          0      0.0e+00    33.292      416
+  flex             8.23e-04          0      0.0e+00     2.666      139
+  flex+bm          8.23e-04          0      0.0e+00    30.996     2497
+  bm build    build_sparse_ca alone                            28.306     2497
+
+layer 1 q_ca: B=1 H=16 Q=1536 K=65536 Dh=8 float32  q stride (196608, 8, 128, 1)  density 21.323%  rows with no visible key 0.0%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       2.72e-07          0            -    32.569        1
+  custom_new       9.33e-06          0            -     8.731        1
+  efficient        1.93e-06          0            -    38.061      385
+  flex             8.82e-04          0            -     6.052      131
+  flex+bm          8.82e-04          0            -    35.919     2497
+  bm build    build_sparse_ca alone                            28.293     2497
+
+layer 2 kv_ca: B=1 H=16 Q=65536 K=1536 Dh=8 float32  q stride (8388608, 8, 128, 1)  density 24.965%  rows with no visible key 67.5%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       2.80e-06          0      0.0e+00     3.962       36
+  custom_new       2.70e-06          0      0.0e+00     2.614       36
+  efficient        1.23e-06          0      0.0e+00    33.294      416
+  flex             7.30e-04          0      0.0e+00     2.661      139
+  flex+bm          7.30e-04          0      0.0e+00    31.488     2497
+  bm build    build_sparse_ca alone                            29.032     2497
+
+layer 2 q_ca: B=1 H=16 Q=1536 K=65536 Dh=8 float32  q stride (196608, 8, 128, 1)  density 24.965%  rows with no visible key 0.0%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       3.40e-07          0            -    38.000        1
+  custom_new       7.74e-06          0            -     8.759        1
+  efficient        1.84e-06          0            -    39.892      385
+  flex             8.52e-04          0            -     6.027      131
+  flex+bm          8.52e-04          0            -    34.410     2497
+  bm build    build_sparse_ca alone                            28.385     2497
+
+layer 3 kv_ca: B=1 H=16 Q=65536 K=1536 Dh=8 float32  q stride (8388608, 8, 128, 1)  density 26.242%  rows with no visible key 67.5%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       3.01e-06          0      0.0e+00     4.023       36
+  custom_new       3.01e-06          0      0.0e+00     2.888       36
+  efficient        1.40e-06          0      0.0e+00    34.552      416
+  flex             7.48e-04          0      0.0e+00     2.684      139
+  flex+bm          7.48e-04          0      0.0e+00    30.905     2497
+  bm build    build_sparse_ca alone                            28.298     2497
+
+layer 3 q_ca: B=1 H=16 Q=1536 K=65536 Dh=8 float32  q stride (196608, 8, 128, 1)  density 26.242%  rows with no visible key 0.0%
+  backend       fwd rel err  nonfinite  |out| empty        ms      MiB
+  custom_org       3.32e-07          0            -    40.977        1
+  custom_new       8.66e-06          0            -     8.756        1
+  efficient        2.06e-06          0            -    38.168      385
+  flex             8.23e-04          0            -     6.021      131
+  flex+bm          8.23e-04          0            -    34.384     2497
+  bm build    build_sparse_ca alone                            28.346     2497
+
+[AttnFwd] forward correctness over all captured calls
+  backend         passed   worst rel err
+  custom_org         8/8        3.01e-06
+  custom_new         8/8        9.33e-06
+  efficient          8/8        2.06e-06
+  flex               8/8        9.13e-04
+  flex+bm            8/8        9.13e-04
+
+[AttnFwd] forward time (ms) per call / peak memory (MiB above inputs)
+  call            custom_org ms     MiBcustom_new ms     MiB efficient ms     MiB      flex ms     MiB   flex+bm ms     MiB
+  layer 0 kv_ca           3.653      36        2.632      36       33.131     416        2.678     139       31.056    2497
+  layer 0 q_ca           35.826       1        8.787       1       37.918     385        6.024     131       34.520    2497
+  layer 1 kv_ca           3.694      36        2.602      36       33.292     416        2.666     139       30.996    2497
+  layer 1 q_ca           32.569       1        8.731       1       38.061     385        6.052     131       35.919    2497
+  layer 2 kv_ca           3.962      36        2.614      36       33.294     416        2.661     139       31.488    2497
+  layer 2 q_ca           38.000       1        8.759       1       39.892     385        6.027     131       34.410    2497
+  layer 3 kv_ca           4.023      36        2.888      36       34.552     416        2.684     139       30.905    2497
+  layer 3 q_ca           40.977       1        8.756       1       38.168     385        6.021     131       34.384    2497
+
+[AttnFwd] total over the 8 calls where every backend ran (sum of ms, max of MiB)
+  backend             ms      MiB   vs custom_org   vs efficient
+  custom_org     162.703       36           1.00x          1.77x
+  custom_new      45.769       36           3.55x          6.30x
+  efficient      288.309      416           0.56x          1.00x
+  flex            34.812      139           4.67x          8.28x
+  flex+bm        263.677     2497           0.62x          1.09x
+  (speed-up > 1 means faster than that reference)
+
+`Trainer.fit` stopped: `max_epochs=1` reached.
+Epoch 0:  10%|Γûê         | 1/10 [02:34<23:09,  0.01it/s, v_num=f846]
+Epoch 0:  10%|Γûê         | 1/10 [02:34<23:09,  0.01it/s, v_num=f846]
